@@ -13,21 +13,44 @@ export default function ProjectCard({
   slug,
   locale,
 }: ProjectCardProps) {
-  return (
-    <article className="surface-card surface-card--interactive project-card-shell">
-      <div className="project-card-content">
-        <div>
-          <p className="project-card-kicker">Case study</p>
-          <h3 className="project-card-title">{title}</h3>
-          <p className="project-card-copy">{intro}</p>
-        </div>
+  const isGerman = locale === "de";
 
-        <div className="project-card-action">
-          <Link href={`/${locale}/projects/${slug}`} className="secondary-button">
-            <span>Open case study</span>
-            <span aria-hidden="true">↗</span>
-          </Link>
-        </div>
+  return (
+    <article
+      className="
+        surface-card
+        flex h-full flex-col
+        justify-between
+        gap-6
+        p-6
+        transition-colors
+        duration-300
+        hover:border-[var(--accent)]
+      "
+    >
+      <div>
+        <h3 className="text-2xl leading-tight text-[var(--foreground)]">
+          {title}
+        </h3>
+
+        <p className="mt-4 text-base leading-relaxed text-[var(--muted)]">
+          {intro}
+        </p>
+      </div>
+
+      <div>
+        <Link
+          href={`/${locale}/projects/${slug}`}
+          className="secondary-button"
+        >
+          <span>
+            {isGerman
+              ? "Projekt entdecken"
+              : "Explore the project"}
+          </span>
+
+          <span aria-hidden="true">↗</span>
+        </Link>
       </div>
     </article>
   );

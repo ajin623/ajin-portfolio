@@ -10,18 +10,19 @@ contact: "Kontakt",
 
 hero: {
   eyebrow: "Ajin Babu · Berlin",
+
   title:
-    "Ich erkunde, wie Daten, Analytics und digitale Systeme bessere Business-Entscheidungen unterstützen können.",
+    "Hinter jedem Datensatz steckt eine Geschichte. Ich mache sie sichtbar.",
+
   description:
-    "Ich habe die ersten beiden Semester meines M.Sc. AI in Business an der SRH Berlin abgeschlossen. Dieses Portfolio zeigt Projekte rund um Analytics, Operations, Dashboards, Datensysteme und praktische digitale Produkte.",
+    "An der Schnittstelle zwischen Wirtschaft, Daten und künstlicher Intelligenz entwickle ich praxisnahe Lösungen, die komplexe Informationen und Prozesse verständlicher machen.",
+
   rotatingLines: [
-    "Zuverlässige Analytics beginnt vor dem Dashboard.",
-    "Mich interessieren Systeme, die Daten in Entscheidungen übersetzen.",
-    "Operative Probleme werden klarer, wenn Daten sauber strukturiert sind.",
-    "Gutes Reporting sollte zeigen, was sich verändert hat und was als Nächstes untersucht werden sollte.",
+    "Business Intelligence · Prozessanalyse · Angewandte KI",
   ],
-  primaryCta: "Projekte ansehen",
-  secondaryCta: "Kontakt",
+
+  primaryCta: "Meine Projekte entdecken",
+  secondaryCta: "Über mich",
 },
 
 introStrip: {
