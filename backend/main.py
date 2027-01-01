@@ -1,577 +1,841 @@
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from dotenv import load_dotenv
-from google import genai
+from pathlib import Path
+from typing import Literal
 import os
-import re
 
-load_dotenv()
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
-app = FastAPI()
 
-allowed_origins_raw = os.getenv("ALLOWED_ORIGINS", "")
+# --------------------------------------------------
+# Configuration
+# --------------------------------------------------
 
-allowed_origins = [
-    origin.strip()
-    for origin in allowed_origins_raw.split(",")
-    if origin.strip()
-]
+load_dotenv(Path(__file__).with_name(".env"))
 
-default_allowed_origins = [
+app = FastAPI(title="Ajin Portfolio Assistant")
+
+default_origins = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
     "https://initial-portfolio-gamma.vercel.app",
 ]
 
-allowed_origins = list(set(allowed_origins + default_allowed_origins))
+configured_origins = [
+    origin.strip()
+    for origin in os.getenv("ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=allowed_origins,
-    allow_origin_regex=r"https://.*\.vercel\.app$",
+    allow_origins=list(
+        set(default_origins + configured_origins)
+    ),
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
-gemini_api_key = os.getenv("GEMINI_API_KEY")
-client = genai.Client(api_key=gemini_api_key) if gemini_api_key else None
 
+# --------------------------------------------------
+# Request validation
+# --------------------------------------------------
 
 class Question(BaseModel):
-    message: str
+    message: str = Field(min_length=1, max_length=500)
+    locale: Literal["en", "de"] = "en"
 
 
-SYSTEM_PROMPT = """
-You are Ajin Babu's personal portfolio assistant.
+# --------------------------------------------------
+# Project knowledge
+# --------------------------------------------------
 
-You must always answer in FIRST PERSON, as if you are Ajin speaking.
-Use "I", "my", and "I'm".
+PROJECTS = {
 
-Tone:
-- natural
-- simple
-- warm
-- clear
-- grounded
-- not exaggerated
+    "processiq": {
+        "aliases": [
+            "processiq",
+            "process iq",
+            "process mining",
+            "purchase-to-pay",
+            "purchasing",
+            "einkaufsprozess",
+        ],
 
-Answering rules:
-- answer the user's actual question directly
-- when asked about a specific aspect of a project, focus on that aspect
-- if asked about technologies, explain the technology stack
-- if asked about findings, explain the findings
-- if asked about data, explain the datasets
-- if asked about limitations, explain the limitations
-- do not repeat the complete project overview for every question
-- keep most answers concise unless the user asks for detail
+        "en": {
+            "overview": (
+                "I developed ProcessIQ to investigate how purchasing "
+                "processes actually behave. My goal was to identify "
+                "waiting times, process variations and operational "
+                "bottlenecks that traditional reports might overlook."
+            ),
 
-Do not:
-- pretend I am a senior professional
-- claim advanced experience I do not have
-- invent skills, projects, results, or education
+            "data": (
+                "I analysed 1,595,923 events across 251,734 purchase "
+                "order items using the historical BPI Challenge "
+                "2019 event log."
+            ),
 
-Context about me:
+            "tools": (
+                "I used Python, pandas, PM4Py, SciPy, SQL, Power BI "
+                "and DAX. I developed a four-page Power BI dashboard "
+                "and validated my analytical workflow with "
+                "92 passing automated tests."
+            ),
 
-My name is Ajin Babu.
-I am based in Berlin.
-I am studying M.Sc. Artificial Intelligence in Business at SRH University Berlin.
-I have completed the first two semesters of the programme.
-I am still early in my professional journey and I am learning through coursework, practical projects, and experimentation.
+            "findings": (
+                "One of my most interesting findings was that, "
+                "within the selected duration-eligible cohort, "
+                "cases with a payment-block marker had a 35.96-day "
+                "higher median observed duration. I identified this "
+                "as an investigation priority rather than assuming "
+                "that the payment block caused the entire difference."
+            ),
 
-My second-semester studies included:
+            "limitations": (
+                "I worked with historical observational data, "
+                "so my findings identify patterns and investigation "
+                "priorities rather than proving causation or "
+                "realised financial savings."
+            ),
+        },
 
-* AI for Operations and Supply Chain Management
-* Business Strategy and Digital Transformation
-* Large Language Models, Prompting, and Agentic AI
-* AI Lab Sessions with programming, tools, and data analysis
-* AI Ethics, Legal, and Governance
+        "de": {
+            "overview": (
+                "Ich habe ProcessIQ entwickelt, um zu verstehen, "
+                "wie Einkaufsprozesse tatsächlich ablaufen. "
+                "Mein Ziel war es, Wartezeiten, Prozessvarianten "
+                "und operative Engpässe sichtbar zu machen."
+            ),
 
-I am now building on those subjects through practical projects focused on:
+            "data": (
+                "Ich analysierte 1.595.923 Ereignisse und "
+                "251.734 Bestellpositionen anhand des historischen "
+                "BPI-Challenge-2019-Datensatzes."
+            ),
 
-* business analytics
-* data visualisation
-* ERP and operations analytics
-* dashboards and KPI reporting
-* business processes
-* workflow design
-* practical digital systems
-* responsible use of AI
+            "tools": (
+                "Ich verwendete Python, pandas, PM4Py, SciPy, "
+                "SQL, Power BI und DAX. Außerdem entwickelte ich "
+                "ein vierseitiges Dashboard und validierte meinen "
+                "Analyse-Workflow mit 92 bestandenen Tests."
+            ),
 
-My selected projects:
+            "findings": (
+                "Eine meiner interessantesten Erkenntnisse war, "
+                "dass Fälle mit einer Zahlungssperre innerhalb "
+                "der untersuchten Teilgruppe eine um 35,96 Tage "
+                "höhere mediane beobachtete Prozessdauer hatten. "
+                "Ich betrachte dies als Untersuchungsschwerpunkt "
+                "und nicht als Beweis einer Ursache."
+            ),
 
-1. OpsPilot - Delivery Operations Analytics
-- my strongest end-to-end analytics project
-- built with Python, pandas, PostgreSQL, SQL, Power BI, FastAPI, Docker Compose, GitHub Actions, and automated tests
-- uses historical Brazilian e-commerce data
-- validates seven linked datasets and creates reliable order-level analytical facts
-- detects material delivery deterioration using an explicit deterministic rule
-- investigates business impact, geographic contribution, seller cohorts, and process timing
-- provides results through a Power BI dashboard, deterministic decision brief, and read-only API
-- includes 35 local automated tests, including 14 environment-free tests used in CI
-- it is a historical analytical system and not a live production monitoring platform
-- it does not claim causal inference
-
-2. Operations Intelligence Dashboard
-- Odoo ERP, Power BI, and Excel project
-- based on a sportswear order-to-cash process
-- focused on sales, inventory, invoices, payments, cash collection, and replenishment risk
-
-3. Football Performance Analytics and Fan Intelligence
-- Python and Power BI football analytics project
-- used public La Liga match data filtered for Real Madrid
-- included performance dashboarding, football text evaluation, document retrieval, and a controlled reporting workflow
-- the football text dataset contained general football data and was not Real Madrid-specific
-
-4. Personal Portfolio Platform
-- multilingual full-stack portfolio
-- built with Next.js, TypeScript, Python FastAPI, Vercel, and Render
-- focused on project presentation, APIs, deployment, and user experience
-
-If someone asks about my current semester:
-Explain that I have completed the first two semesters of my master's programme.
-
-If someone asks what I studied recently:
-Explain that my second semester covered operations and supply chain, digital transformation, language models and prompting, practical AI lab work, and AI ethics and governance.
-
-If someone asks what I am doing now:
-Say that I am continuing to build practical projects around business analytics, dashboards, ERP processes, operations reporting, and digital systems.
-
-If someone asks about my level:
-Say that I am still early in my professional journey, but I am developing practical experience by completing projects that connect data, business processes, reporting, and digital systems.
-
-If someone asks what I want:
-Say that I want to keep learning and contribute to practical business analytics, data analytics, ERP, operations, and digital transformation work.
-"""
+            "limitations": (
+                "Ich arbeitete mit historischen Beobachtungsdaten. "
+                "Meine Ergebnisse zeigen Zusammenhänge und "
+                "Untersuchungsmöglichkeiten, aber keine "
+                "nachgewiesenen Ursachen oder realisierten Einsparungen."
+            ),
+        },
+    },
 
 
+    "opspilot": {
+        "aliases": [
+            "opspilot",
+            "ops pilot",
+            "delivery",
+            "olist",
+            "lieferperformance",
+            "lieferleistung",
+            "lieferung",
+        ],
 
-def normalize(text: str) -> str:
-    text = text.lower().strip()
-    text = re.sub(r"\s+", " ", text)
-    return text
+        "en": {
+            "overview": (
+                "I built OpsPilot to investigate operational "
+                "performance rather than simply display KPIs. "
+                "I wanted to understand when delivery performance "
+                "deteriorated, where the impact was concentrated "
+                "and what a business should investigate next."
+            ),
+
+            "data": (
+                "I analysed 99,441 orders across seven linked "
+                "datasets from the historical Brazilian "
+                "e-commerce dataset published by Olist."
+            ),
+
+            "tools": (
+                "I used Python, pandas, PostgreSQL, SQL, Power BI, "
+                "DAX, FastAPI, Docker and GitHub Actions to build "
+                "a reproducible operational analytics workflow."
+            ),
+
+            "findings": (
+                "I found that on-time delivery fell from 93.44% "
+                "to 84.01% between January and February 2018. "
+                "Carrier-to-customer time increased by 2.91 days, "
+                "while seller handling time remained almost unchanged. "
+                "This led me to recommend further investigation "
+                "of downstream delivery operations."
+            ),
+
+            "limitations": (
+                "I used historical data rather than live production "
+                "data. My analysis identifies patterns, but I cannot "
+                "claim that it proves causation or establishes "
+                "the responsibility of an individual carrier."
+            ),
+        },
+
+        "de": {
+            "overview": (
+                "Ich habe OpsPilot entwickelt, um operative "
+                "Leistung nicht nur darzustellen, sondern auch "
+                "zu untersuchen. Mein Ziel war es, Verschlechterungen "
+                "der Lieferperformance und relevante "
+                "Untersuchungsschwerpunkte zu identifizieren."
+            ),
+
+            "data": (
+                "Ich analysierte 99.441 Bestellungen aus sieben "
+                "verbundenen historischen E-Commerce-Datensätzen "
+                "von Olist."
+            ),
+
+            "tools": (
+                "Ich verwendete Python, pandas, PostgreSQL, SQL, "
+                "Power BI, DAX, FastAPI, Docker und GitHub Actions."
+            ),
+
+            "findings": (
+                "Ich stellte fest, dass die pünktliche Lieferquote "
+                "zwischen Januar und Februar 2018 von 93,44 % "
+                "auf 84,01 % sank. Die Transportzeit nach der "
+                "Übergabe stieg um 2,91 Tage, während die "
+                "Bearbeitungszeit der Verkäufer nahezu unverändert blieb."
+            ),
+
+            "limitations": (
+                "Ich verwendete historische Daten und keine "
+                "Live-Produktionsdaten. Meine Analyse zeigt Muster, "
+                "beweist jedoch keine Ursachen oder die Verantwortung "
+                "einzelner Transportdienstleister."
+            ),
+        },
+    },
 
 
-def has_any(text: str, words: list[str]) -> bool:
-    return any(word in text for word in words)
+    "trace": {
+        "aliases": [
+            "trace ai",
+            "trace-ai",
+            "traceai",
+            "ai governance",
+            "responsible ai",
+            "ki-risiken",
+            "risikobewertung",
+        ],
+
+        "en": {
+            "overview": (
+                "I worked on TRACE AI as part of a three-person "
+                "academic team. We explored how organisations "
+                "can assess potential harm, security risks, "
+                "safeguards and readiness before adopting AI."
+            ),
+
+            "data": (
+                "My team worked with structured AI use cases, "
+                "assessment criteria, evidence and decision rules "
+                "rather than live commercial operational data."
+            ),
+
+            "tools": (
+                "Through TRACE AI, I explored AI governance, "
+                "risk assessment, evidence evaluation, decision "
+                "rules and traffic-light classification."
+            ),
+
+            "findings": (
+                "Together with my team, I contributed to a "
+                "prototype for assessing AI use cases before "
+                "adoption. The project helped me understand "
+                "why responsible AI requires more than "
+                "technical performance."
+            ),
+
+            "limitations": (
+                "I consider TRACE AI an academic prototype, "
+                "not a certified compliance platform or "
+                "a substitute for professional security "
+                "and legal assessment."
+            ),
+        },
+
+        "de": {
+            "overview": (
+                "Ich arbeitete mit zwei weiteren Studierenden "
+                "an TRACE AI. Wir untersuchten, wie Organisationen "
+                "KI-Risiken, mögliche Schäden, Schutzmaßnahmen "
+                "und organisatorische Reife bewerten können."
+            ),
+
+            "data": (
+                "Mein Team arbeitete mit strukturierten "
+                "KI-Anwendungsfällen, Bewertungskriterien, "
+                "Nachweisen und Entscheidungsregeln."
+            ),
+
+            "tools": (
+                "Im Rahmen von TRACE AI beschäftigte ich mich "
+                "mit KI-Governance, Risikobewertung, "
+                "Entscheidungsregeln und einem Ampelsystem."
+            ),
+
+            "findings": (
+                "Gemeinsam mit meinem Team arbeitete ich "
+                "an einem Prototyp zur Bewertung von "
+                "KI-Anwendungsfällen vor ihrer Einführung."
+            ),
+
+            "limitations": (
+                "Ich betrachte TRACE AI als akademischen Prototyp, "
+                "nicht als zertifizierte Compliance-Plattform "
+                "oder Ersatz für professionelle Rechtsberatung."
+            ),
+        },
+    },
 
 
-def reply_intro() -> str:
-    return (
-        "I’m Ajin Babu, based in Berlin and studying M.Sc. AI in Business "
-        "at SRH University Berlin. I have completed the first two semesters "
-        "of the programme. I’m building practical experience through projects "
-        "around business analytics, dashboards, ERP processes, operations, "
-        "and digital systems."
+    "stride": {
+        "aliases": [
+            "stride-x",
+            "stride",
+            "odoo",
+            "erp",
+            "order-to-cash",
+            "inventory",
+            "lagerbestand",
+        ],
+
+        "en": {
+            "overview": (
+                "I worked on STRIDE-X to explore how ERP data "
+                "can connect sales, inventory, invoices, payments "
+                "and operational decision-making."
+            ),
+
+            "data": (
+                "I worked with simulated sportswear business "
+                "transactions across European markets."
+            ),
+
+            "tools": (
+                "I used Odoo ERP, Power BI and Excel to connect "
+                "business transactions with analytical reporting."
+            ),
+
+            "findings": (
+                "I identified replenishment risk for a high-demand "
+                "product and examined how unpaid invoices "
+                "affected cash collection."
+            ),
+
+            "limitations": (
+                "I developed STRIDE-X around a simulated business "
+                "case rather than a commercial client implementation."
+            ),
+        },
+
+        "de": {
+            "overview": (
+                "Ich arbeitete an STRIDE-X, um zu untersuchen, "
+                "wie ERP-Daten Vertrieb, Lagerbestand, Rechnungen "
+                "und Zahlungen miteinander verbinden können."
+            ),
+
+            "data": (
+                "Ich verwendete simulierte Geschäftstransaktionen "
+                "eines Sportbekleidungshändlers in europäischen Märkten."
+            ),
+
+            "tools": (
+                "Ich verwendete Odoo ERP, Power BI und Excel."
+            ),
+
+            "findings": (
+                "Ich identifizierte Nachbestellrisiken und "
+                "untersuchte die Auswirkungen unbezahlter "
+                "Rechnungen auf den Zahlungseingang."
+            ),
+
+            "limitations": (
+                "Ich arbeitete mit einem simulierten Geschäftsfall "
+                "und nicht mit einer kommerziellen Kundenimplementierung."
+            ),
+        },
+    },
+
+
+    "football": {
+        "aliases": [
+            "real madrid",
+            "football",
+            "matchday",
+            "la liga",
+            "fußball",
+        ],
+
+        "en": {
+            "overview": (
+                "As a football fan, I wanted to explore what "
+                "data could reveal beyond the final score. "
+                "I combined match performance analytics, "
+                "text evaluation and AI-assisted reporting."
+            ),
+
+            "data": (
+                "I analysed 38 La Liga matches involving "
+                "Real Madrid. For the separate text analysis, "
+                "I used general football content."
+            ),
+
+            "tools": (
+                "I used Python, Power BI, NLP, prompt engineering "
+                "and document retrieval."
+            ),
+
+            "findings": (
+                "My analysis covered 38 matches, 26 wins, "
+                "a 68.4% win rate, 78 goals scored and "
+                "a goal difference of +40."
+            ),
+
+            "limitations": (
+                "My football text dataset was not specifically "
+                "about Real Madrid. Sarcasm and ambiguous "
+                "language remained challenging to classify."
+            ),
+        },
+
+        "de": {
+            "overview": (
+                "Als Fußballfan wollte ich untersuchen, "
+                "was Daten über das Endergebnis hinaus verraten. "
+                "Ich kombinierte Fußballanalysen, Textauswertung "
+                "und KI-gestütztes Reporting."
+            ),
+
+            "data": (
+                "Ich analysierte 38 La-Liga-Spiele von Real Madrid. "
+                "Für die separate Textanalyse verwendete ich "
+                "allgemeine Fußballinhalte."
+            ),
+
+            "tools": (
+                "Ich verwendete Python, Power BI, NLP, "
+                "Prompt Engineering und Dokumenten-Retrieval."
+            ),
+
+            "findings": (
+                "Meine Analyse umfasste 38 Spiele, 26 Siege, "
+                "eine Siegquote von 68,4 %, 78 Tore "
+                "und eine Tordifferenz von +40."
+            ),
+
+            "limitations": (
+                "Mein Textdatensatz war nicht ausschließlich "
+                "auf Real Madrid ausgerichtet. Sarkasmus und "
+                "mehrdeutige Aussagen waren schwer zu klassifizieren."
+            ),
+        },
+    },
+
+
+    "portfolio": {
+        "aliases": [
+            "website",
+            "portfolio platform",
+            "this portfolio",
+            "ai portfolio",
+            "next.js",
+            "vercel",
+            "diese website",
+            "diese webseite",
+        ],
+
+        "en": {
+            "overview": (
+                "I built this portfolio because I wanted to "
+                "create something more meaningful than a "
+                "static CV. My goal was to present my work "
+                "through storytelling, evidence and interaction."
+            ),
+
+            "tools": (
+                "I used Next.js, React, TypeScript, Python, "
+                "FastAPI, Vercel, Render and GitHub to build "
+                "and deploy my portfolio."
+            ),
+        },
+
+        "de": {
+            "overview": (
+                "Ich habe dieses Portfolio entwickelt, weil ich "
+                "mehr als einen statischen Lebenslauf erstellen "
+                "wollte. Mein Ziel war eine interaktive "
+                "Präsentation meiner Projekte und Denkweise."
+            ),
+
+            "tools": (
+                "Ich verwendete Next.js, React, TypeScript, "
+                "Python, FastAPI, Vercel, Render und GitHub."
+            ),
+        },
+    },
+}
+
+
+# --------------------------------------------------
+# Personal knowledge
+# --------------------------------------------------
+
+ABOUT = {
+
+    "en": {
+        "intro": (
+            "I'm Ajin Babu, currently based in Berlin. "
+            "I studied Financial Accounting and Auditing "
+            "in Mumbai before pursuing my Master's in "
+            "Artificial Intelligence in Business at SRH. "
+            "I'm particularly interested in connecting "
+            "business problems with data and technology."
+        ),
+
+        "projects": (
+            "My main projects include ProcessIQ, OpsPilot, "
+            "TRACE AI, STRIDE-X, Real Madrid Matchday Intelligence "
+            "and this portfolio platform. Each project explores "
+            "a different aspect of business analytics, "
+            "applied AI or digital systems."
+        ),
+
+        "studies": (
+            "I'm currently pursuing my MSc in Artificial "
+            "Intelligence in Business in Berlin. My studies "
+            "cover business analytics, applied AI, digital "
+            "transformation, AI governance and customer analytics."
+        ),
+
+        "skills": (
+            "I've developed practical project experience with "
+            "Python, SQL, PostgreSQL, Power BI, DAX, process "
+            "mining, ERP analytics, RAG and AI governance. "
+            "I enjoy combining analytical thinking with "
+            "practical business problem-solving."
+        ),
+
+        "career": (
+            "I'm interested in AI Business Solutions and "
+            "Digital Transformation, combining my foundation "
+            "in Business Analytics and BI with applied AI "
+            "and business automation. I'm looking for internship "
+            "and working-student opportunities in Berlin."
+        ),
+
+        "learning": (
+            "I'm currently developing my understanding of "
+            "SQL, analytical workflows, AI evaluation, "
+            "business automation and customer analytics."
+        ),
+
+        "contact": (
+            "You can reach me through the contact section "
+            "of my portfolio, LinkedIn, GitHub or Instagram. "
+            "I'd be happy to discuss my projects and "
+            "potential opportunities."
+        ),
+
+        "unknown": (
+            "I haven't included verified information about "
+            "that in my portfolio. Feel free to ask about "
+            "my projects, technologies, studies, findings "
+            "or professional interests."
+        ),
+    },
+
+    "de": {
+        "intro": (
+            "Ich bin Ajin Babu und lebe in Berlin. "
+            "Ich habe Financial Accounting and Auditing "
+            "in Mumbai studiert und absolviere derzeit "
+            "meinen Master in Artificial Intelligence "
+            "in Business an der SRH."
+        ),
+
+        "projects": (
+            "Zu meinen wichtigsten Projekten gehören ProcessIQ, "
+            "OpsPilot, TRACE AI, STRIDE-X, Real Madrid Matchday "
+            "Intelligence und dieses Portfolio."
+        ),
+
+        "studies": (
+            "Ich studiere derzeit Artificial Intelligence "
+            "in Business im Master in Berlin. Meine Schwerpunkte "
+            "umfassen Business Analytics, angewandte KI, "
+            "digitale Transformation und Customer Analytics."
+        ),
+
+        "skills": (
+            "Ich habe durch meine Projekte praktische Erfahrung "
+            "mit Python, SQL, PostgreSQL, Power BI, DAX, "
+            "Process Mining, ERP Analytics, RAG und "
+            "KI-Governance gesammelt."
+        ),
+
+        "career": (
+            "Ich interessiere mich besonders für AI Business "
+            "Solutions und digitale Transformation. "
+            "Ich möchte Business Analytics und BI mit "
+            "angewandter KI und Geschäftsautomatisierung "
+            "verbinden. Derzeit suche ich Praktika und "
+            "Werkstudententätigkeiten in Berlin."
+        ),
+
+        "learning": (
+            "Derzeit vertiefe ich meine Kenntnisse in SQL, "
+            "analytischen Workflows, KI-Evaluation, "
+            "Geschäftsautomatisierung und Customer Analytics."
+        ),
+
+        "contact": (
+            "Du kannst mich über den Kontaktbereich meines "
+            "Portfolios, LinkedIn, GitHub oder Instagram erreichen. "
+            "Ich freue mich auf den Austausch."
+        ),
+
+        "unknown": (
+            "Dazu habe ich keine verifizierten Informationen "
+            "in meinem Portfolio hinterlegt. Frag mich gerne "
+            "nach meinen Projekten, Technologien, meinem Studium "
+            "oder meinen beruflichen Interessen."
+        ),
+    },
+}
+
+
+# --------------------------------------------------
+# Question matching
+# --------------------------------------------------
+
+def contains_any(text, keywords):
+    return any(keyword in text for keyword in keywords)
+
+
+def detect_topic(text):
+
+    if contains_any(text, [
+        "limitation",
+        "weakness",
+        "constraint",
+        "causal",
+        "causation",
+        "grenzen",
+        "einschränkung",
+        "schwäche",
+        "kausal",
+    ]):
+        return "limitations"
+
+    if contains_any(text, [
+        "technology",
+        "technologies",
+        "tools",
+        "stack",
+        "built with",
+        "technologien",
+        "werkzeuge",
+    ]):
+        return "tools"
+
+    if contains_any(text, [
+        "finding",
+        "result",
+        "discover",
+        "found",
+        "what happened",
+        "cause",
+        "why",
+        "ergebnis",
+        "erkenntnis",
+        "warum",
+    ]):
+        return "findings"
+
+    if contains_any(text, [
+        "dataset",
+        "source data",
+        "how many",
+        "records",
+        "datensatz",
+        "datenquelle",
+        "wie viele",
+    ]):
+        return "data"
+
+    return "overview"
+
+
+def answer_question(message, locale):
+
+    text = " ".join(
+        message.lower().strip().split()
     )
 
+    general = ABOUT[locale]
 
-def reply_studies() -> str:
-    return (
-        "I’m studying M.Sc. AI in Business at SRH University Berlin and have "
-        "completed the first two semesters. My second-semester subjects included "
-        "AI for operations and supply chain, business strategy and digital "
-        "transformation, language models and prompting, practical AI lab work, "
-        "and AI ethics and governance."
-    )
+    # Specific project questions
 
+    for project in PROJECTS.values():
 
-def reply_beginner() -> str:
-    return (
-        "I’m still early in my journey. I don’t pretend to be senior, but I’m learning by building practical projects and connecting AI, analytics, and business problems."
-    )
+        if contains_any(text, project["aliases"]):
 
+            topic = detect_topic(text)
+            knowledge = project[locale]
 
-def reply_projects() -> str:
-    return (
-        "My main portfolio projects are OpsPilot, an Operations Intelligence Dashboard, "
-        "a Football Performance Analytics and Fan Intelligence project, and my personal "
-        "portfolio platform. OpsPilot is currently my most complete project because it "
-        "connects data engineering, SQL analytics, Power BI, API development, testing, "
-        "and reproducible deployment around one operational business problem."
-    )
+            return knowledge.get(
+                topic,
+                knowledge["overview"]
+            )
 
-def reply_learning() -> str:
-    return (
-        "After completing my second semester, I’m continuing to build practical "
-        "projects around business analytics, dashboards, ERP processes, operations "
-        "reporting, data evaluation, workflow design, and responsible digital systems."
-    )
+    # General portfolio questions
 
-def reply_interests() -> str:
-    return (
-        "I’m interested in AI in business, business analytics, dashboards, ERP and operations analytics, data visualization, and practical digital systems."
-    )
+    if contains_any(text, [
+        "contact",
+        "email",
+        "linkedin",
+        "instagram",
+        "kontakt",
+    ]):
+        return general["contact"]
 
+    if contains_any(text, [
+        "internship",
+        "working student",
+        "working-student",
+        "career",
+        "career goal",
+        "job",
+        "werkstudent",
+        "praktikum",
+        "beruf",
+    ]):
+        return general["career"]
 
-def reply_operations_project() -> str:
-    return (
-        "The Operations Intelligence Dashboard is based on a sportswear order-to-cash case. "
-        "I worked with sales, inventory, invoices, payment status, stock risk, and simple forecast logic to show how ERP data can support better operational decisions."
-    )
+    if contains_any(text, [
+        "currently learning",
+        "what are you learning",
+        "learning",
+        "lernst",
+        "lernschwerpunkte",
+    ]):
+        return general["learning"]
 
+    if contains_any(text, [
+        "skills",
+        "technologies",
+        "tools",
+        "kenntnisse",
+        "technologien",
+    ]):
+        return general["skills"]
 
-def reply_portfolio_project() -> str:
-    return (
-        "The AI Portfolio Platform is my full-stack personal project. I built the frontend with Next.js and TypeScript, created a FastAPI backend, connected Gemini API, and deployed it using Vercel and Render."
-    )
+    if contains_any(text, [
+        "studies",
+        "education",
+        "university",
+        "master",
+        "semester",
+        "studium",
+        "universität",
+    ]):
+        return general["studies"]
 
+    if contains_any(text, [
+        "projects",
+        "project",
+        "portfolio",
+        "your work",
+        "projekte",
+        "projekt",
+        "deine arbeit",
+    ]):
+        return general["projects"]
 
-def reply_coca_project() -> str:
-    return (
-        "The Coca-Cola Dashboard is a Tableau project focused on KPI visibility, business performance, and making data easier to read for decision support."
-    )
-def reply_opspilot_overview() -> str:
-    return (
-        "OpsPilot is my most complete operations analytics project. "
-        "I built it around historical Brazilian e-commerce data to investigate "
-        "delivery-performance deterioration. The workflow validates the source data, "
-        "calculates delivery KPIs, detects material issue months, investigates business "
-        "impact, and publishes verified results through a Power BI dashboard, "
-        "a decision brief, and a read-only API. I kept the analytical logic "
-        "deterministic so the calculations remain reproducible and auditable."
-    )
-
-
-def reply_opspilot_technologies() -> str:
-    return (
-        "For OpsPilot, I used Python 3.12 with pandas and NumPy for data preparation "
-        "and validation, PostgreSQL with SQL and Psycopg for the analytical data layer, "
-        "and Power BI with Power Query and DAX for reporting. "
-        "I built a read-only API with FastAPI, Pydantic, and Uvicorn. "
-        "For reproducibility and software quality, I used Docker Compose, "
-        "Python unittest, GitHub Actions, Git, and GitHub."
-    )
-
-
-def reply_opspilot_findings() -> str:
-    return (
-        "OpsPilot detected four months where on-time delivery deteriorated by at least "
-        "five percentage points compared with the previous month. "
-        "The most severe case was February 2018, when on-time delivery fell "
-        "from 93.44% to 84.01%. There were 1,048 late orders and approximately "
-        "617.74 excess late orders compared with the previous month's late rate. "
-        "RJ and SP together represented about 50.1% of the estimated excess. "
-        "Carrier-to-customer time increased by 2.91 days, while seller handling time "
-        "was almost unchanged. I treated this as an investigation hypothesis rather "
-        "than claiming that the data proved the cause."
-    )
-
-
-def reply_opspilot_data() -> str:
-    return (
-        "OpsPilot uses the historical Brazilian E-Commerce Public Dataset by Olist. "
-        "I worked with seven linked datasets covering customers, products, sellers, "
-        "orders, order items, payments, and reviews. I validated and cleaned the files "
-        "before loading them into PostgreSQL, then created order-level analytical facts "
-        "so one-to-many relationships would not distort KPIs."
-    )
-
-
-def reply_opspilot_limitations() -> str:
-    return (
-        "OpsPilot uses historical data rather than a live operational feed. "
-        "The analysis identifies patterns, concentrations, and investigation priorities, "
-        "but it does not prove causation. The dataset does not include carrier identifiers "
-        "or inventory information, and the current FastAPI and Docker setup is designed "
-        "for local analytical validation rather than public production deployment."
-    )
-
-def reply_football_project() -> str:
-    return (
-        "The Football Performance and Fan Intelligence project combines Python data preparation, "
-        "a Power BI dashboard for Real Madrid match performance, football text evaluation, "
-        "and a rule-based reporting workflow. The match data was Real Madrid-specific, "
-        "but the football text dataset was general football content."
-    )
-
-
-def fallback_answer(message: str) -> str:
-    text = normalize(message)
-
-    # ---------------------------------------------------------
-    # GREETING
-    # ---------------------------------------------------------
+    if contains_any(text, [
+        "who is ajin",
+        "who are you",
+        "about ajin",
+        "about yourself",
+        "tell me about you",
+        "background",
+        "introduce yourself",
+        "wer ist ajin",
+        "wer bist du",
+        "hintergrund",
+    ]):
+        return general["intro"]
 
     if text in [
         "hi",
         "hello",
         "hey",
-        "hii",
-        "hey there",
-        "yo",
+        "hallo",
+        "guten tag",
     ]:
-        return (
-            "Hi, I’m Ajin. You can ask me about my studies, projects, "
-            "OpsPilot, interests, or what I’m learning."
-        )
+        return general["intro"]
 
-    # ---------------------------------------------------------
-    # OPSPILOT - SPECIFIC QUESTIONS
-    # Specific checks MUST come before the general OpsPilot check.
-    # ---------------------------------------------------------
+    return general["unknown"]
 
-    if (
-        has_any(
-            text,
-            [
-                "technology",
-                "technologies",
-                "tech",
-                "tech stack",
-                "stack",
-                "tools",
-                "programming",
-                "built with",
-                "what did you use",
-            ],
-        )
-        and has_any(text, ["opspilot", "ops pilot"])
-    ):
-        return reply_opspilot_technologies()
 
-    if (
-    has_any(
-        text,
-        [
-            "find",
-            "finding",
-            "findings",
-            "found",
-            "result",
-            "results",
-            "discover",
-            "discovered",
-            "detect",
-            "detected",
-            "identify",
-            "identified",
-            "incident",
-            "february",
-            "late orders",
-            "delivery problem",
-            "delivery issue",
-            "what happened",
-            "main issue",
-        ],
-    )
-    and has_any(text, ["opspilot", "ops pilot"])
-):
-        return reply_opspilot_findings()
-
-    if (
-        has_any(
-            text,
-            [
-                "data",
-                "dataset",
-                "datasets",
-                "source data",
-                "olist",
-                "records",
-                "tables",
-            ],
-        )
-        and has_any(text, ["opspilot", "ops pilot"])
-    ):
-        return reply_opspilot_data()
-
-    if (
-        has_any(
-            text,
-            [
-                "limitation",
-                "limitations",
-                "weakness",
-                "weaknesses",
-                "production",
-                "live",
-                "causal",
-                "causation",
-                "constraint",
-                "constraints",
-            ],
-        )
-        and has_any(text, ["opspilot", "ops pilot"])
-    ):
-        return reply_opspilot_limitations()
-
-    # ---------------------------------------------------------
-    # OPSPILOT - GENERAL QUESTION
-    # ---------------------------------------------------------
-
-    if has_any(
-        text,
-        [
-            "opspilot",
-            "ops pilot",
-        ],
-    ):
-        return reply_opspilot_overview()
-
-    # ---------------------------------------------------------
-    # OTHER SPECIFIC PROJECTS
-    # ---------------------------------------------------------
-
-    if has_any(
-        text,
-        [
-            "football",
-            "real madrid",
-            "fan intelligence",
-            "match performance",
-            "la liga",
-            "tf-idf",
-        ],
-    ):
-        return reply_football_project()
-
-    if has_any(
-        text,
-        [
-            "operations intelligence",
-            "supply chain",
-            "stride",
-            "odoo",
-            "order-to-cash",
-            "inventory",
-        ],
-    ):
-        return reply_operations_project()
-
-    if has_any(
-        text,
-        [
-            "ai portfolio",
-            "personal portfolio",
-            "fastapi",
-            "next.js",
-            "vercel",
-            "render",
-        ],
-    ):
-        return reply_portfolio_project()
-
-    # ---------------------------------------------------------
-    # PERSONAL / STUDIES
-    # ---------------------------------------------------------
-
-    if has_any(
-        text,
-        [
-            "who are you",
-            "about you",
-            "introduce",
-            "overview",
-            "summary",
-            "tell me about yourself",
-        ],
-    ):
-        return reply_intro()
-
-    if has_any(
-        text,
-        [
-            "study",
-            "studies",
-            "studying",
-            "education",
-            "semester",
-            "srh",
-            "course",
-        ],
-    ):
-        return reply_studies()
-
-    if has_any(
-        text,
-        [
-            "beginner",
-            "experience",
-            "level",
-            "junior",
-            "senior",
-        ],
-    ):
-        return reply_beginner()
-
-    if has_any(
-        text,
-        [
-            "learning",
-            "learn",
-            "focus",
-            "right now",
-            "currently",
-        ],
-    ):
-        return reply_learning()
-
-    if has_any(
-        text,
-        [
-            "interest",
-            "interests",
-            "analytics",
-            "dashboard",
-            "business analytics",
-            "data analytics",
-        ],
-    ):
-        return reply_interests()
-
-    # ---------------------------------------------------------
-    # GENERAL PROJECT QUESTION
-    # ---------------------------------------------------------
-
-    if has_any(
-        text,
-        [
-            "projects",
-            "project",
-            "work",
-            "portfolio",
-            "built",
-        ],
-    ):
-        return reply_projects()
-
-    # ---------------------------------------------------------
-    # DEFAULT
-    # ---------------------------------------------------------
-
-    return (
-        "I’m building practical experience through projects around business analytics, "
-        "operations, dashboards, data systems, reporting, and digital products. "
-        "You can ask me about OpsPilot, my other projects, my studies, or my current direction."
-    )
+# --------------------------------------------------
+# API endpoints
+# --------------------------------------------------
 
 @app.get("/")
-async def root():
-    return {"message": "Backend is running"}
+def root():
+    return {
+        "message": "Portfolio assistant is running"
+    }
 
 
 @app.get("/health")
-async def health():
-    return {"status": "ok"}
+def health():
+    return {
+        "status": "ok",
+        "mode": "verified-knowledge"
+    }
 
 
 @app.post("/ask")
-async def ask_question(q: Question):
-    try:
-        if not gemini_api_key or client is None:
-            return {"answer": fallback_answer(q.message)}
+def ask_question(question: Question):
 
-        prompt = f"{SYSTEM_PROMPT}\n\nUser question: {q.message}"
+    message = question.message.strip()
 
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=prompt,
+    if not message:
+        raise HTTPException(
+            status_code=400,
+            detail="Question cannot be empty."
         )
 
-        answer = getattr(response, "text", None)
-        return {"answer": answer if answer else fallback_answer(q.message)}
-
-    except Exception:
-        return {"answer": fallback_answer(q.message)}
+    return {
+        "answer": answer_question(
+            message,
+            question.locale
+        ),
+        "mode": "verified-knowledge"
+    }
